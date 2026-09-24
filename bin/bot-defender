@@ -92,8 +92,8 @@ for s in d["sites"]:
         # the block must define its own access_log, otherwise the decision log replaces the default log
         for f in glob.glob("/etc/nginx/sites-enabled/*"):
             txt = open(f).read()
-            if inc in txt and not re.search(r"^\s*access_log\s+/", txt, re.M):
-                print(f"warning: {f} includes the site snippet but defines no access_log; add one or the default access.log stops receiving its requests", file=sys.stderr)
+            if inc in txt and not s.get("access_log") and not re.search(r"^\s*access_log\s+/", txt, re.M):
+                print(f"warning: {f} includes the site snippet but defines no access_log; add one, or set access_log: /var/log/nginx/access.log on the site in config.yml", file=sys.stderr)
 PY
 }
 

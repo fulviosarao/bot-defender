@@ -203,12 +203,17 @@ sites:
       source: ""
       root: ""
     honeypot_inject: false
+    # Server blocks without their own access_log line inherit the default one from
+    # nginx.conf; adding the bot-defender snippet would stop that. Set the path here
+    # and the snippet writes both logs. Leave empty when the block has access_log.
+    access_log: ""
 
 nginx:
   # Servers that already had hand-written maps like `$acme_bad_bot` and a zone
   # `acme_public` can keep them working: set the prefix and bot-defender emits
   # aliases ($acme_is_bot, $acme_bad_bot, $acme_ai_trainer, $acme_scraper_ua,
   # $acme_local_ip, zone acme_public). Leave empty on a new server.
+  # A list is accepted when several prefixes are in use: [acme, other].
   legacy_prefix: ""
 
 crowdsec:

@@ -72,9 +72,13 @@ def load(path):
         die("logging.mode must be matched, all or off")
     ng = cfg.setdefault("nginx", {}) or {}
     cfg["nginx"] = ng
-    ng.setdefault("legacy_prefix", "")
-    if ng["legacy_prefix"] and not re.fullmatch(r"[a-z][a-z0-9_]*", str(ng["legacy_prefix"])):
-        die("nginx.legacy_prefix must be lowercase letters, digits or _")
+    lp = ng.get("legacy_prefix") or ng.get("legacy_prefixes") or []
+    if isinstance(lp, str):
+        lp = [lp] if lp else []
+    for x in lp:
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", str(x)):
+            die("nginx.legacy_prefix entries must be lowercase letters, digits or _")
+    ng["legacy_prefixes"] = [str(x) for x in lp]
     cs = cfg.setdefault("crowdsec", {})
     cs.setdefault("enabled", False)
     cs.setdefault("bouncer", "firewall")
@@ -105,6 +109,7 @@ def load(path):
         if robots["mode"] == "file" and not robots["root"]:
             die(f"site {site['name']}: robots.mode file needs robots.root")
         site.setdefault("honeypot_inject", False)
+        site.setdefault("access_log", "")
     return cfg
 
 
@@ -299,8 +304,7 @@ def render_http(cfg):
     L.append("")
 
     # Legacy aliases: servers that already used hand-written maps with another prefix
-    prefix = cfg["nginx"]["legacy_prefix"]
-    if prefix:
+    for prefix in cfg["nginx"]["legacy_prefixes"]:
         L.append(f"# Aliases for server blocks written before bot-defender (nginx.legacy_prefix: {prefix})")
         for name in ("is_bot", "bad_bot", "ai_trainer", "trusted", "dc_ip", "decision", "block"):
             L.append(f"map $bd_{name} ${prefix}_{name} {{ default $bd_{name}; }}")
@@ -320,6 +324,8 @@ def render_site(cfg, s):
     L.append("if ($bd_block) { return 403; }")
     burst = int(s["rate_limit"].get("burst", 50))
     L.append(f"limit_req zone=bd_rl_{s['slug']} burst={burst} nodelay;")
+    if s["access_log"]:
+        L.append(f"access_log {s['access_log']};")
     if cfg["logging"]["mode"] != "off":
         L.append(f"access_log {cfg['logging']['file']} bd_decision if=$bd_log_it;")
     if s["policy"] in ("prelaunch", "internal"):
@@ -494,7 +500,7 @@ def main():
         "asns": [int(a) for a in cfg["rules"]["datacenter_browsers"]["asns"]],
         "dc_enabled": cfg["rules"]["datacenter_browsers"]["action"] != "off",
         "sites": [{"name": s["name"], "slug": s["slug"], "domains": s["domains"], "policy": s["policy"],
-                   "robots_mode": s["robots"]["mode"]} for s in cfg["sites"]],
+                   "robots_mode": s["robots"]["mode"], "access_log": s["access_log"]} for s in cfg["sites"]],
         "crowdsec": cfg["crowdsec"],
         "honeypot_path": cfg["rules"]["honeypot"]["path"],
         "log_file": cfg["logging"]["file"],

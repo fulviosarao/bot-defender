@@ -32,7 +32,10 @@ Then edit `/etc/bot-defender/config.yml`:
 - `sites`: one entry per site from step 0.2, with `exempt_paths` for the
   external-client paths.
 - On a server that already has hand-written `if ($xxx_bad_bot)` rules, set
-  `nginx.legacy_prefix` to that prefix.
+  `nginx.legacy_prefix` to that prefix (a list if several are in use). Existing
+  hand-written `map` and `limit_req_zone` definitions with the same variable or
+  zone names must be removed from conf.d, otherwise nginx reports duplicates;
+  zones with other names (site_limit, api_limit...) can stay.
 - **First week on a new server**: set `action: log` on `datacenter_browsers`
   and `scrapers`. Leave `bad_bots`, `ai_trainers` and `honeypot` on `block`.
 - `crowdsec.enabled: true` unless the server already runs another IP-ban system
@@ -53,7 +56,9 @@ redirect block):
 include /etc/nginx/bot-defender/sites/<site>.conf;
 ```
 
-The block must have its own `access_log` line. Then `nginx -t && systemctl reload nginx`.
+The block must have its own `access_log` line, or the site entry in `config.yml`
+must set `access_log: /var/log/nginx/access.log` (or the path you prefer): the
+snippet then writes the normal log itself. Then `nginx -t && systemctl reload nginx`.
 
 Check: `bot-defender test` passes for every site. From a machine outside the
 trusted IPs: `curl -sI -A 'python-requests/2.31' https://<site>/ | head -1`
@@ -62,6 +67,12 @@ returns 403 (or 200 while `scrapers` is in log mode).
 If fail2ban had an nginx jail, disable it: CrowdSec replaces it.
 
 ## 3. WAF (optional, recommended for sites with forms, logins or a CMS)
+
+Only for nginx from the distribution packages or an official nginx.org build.
+On a custom build with third-party modules (brotli, headers-more, ...) or a
+version not on nginx.org, skip this step and report it: the connector must be
+compiled against the exact same source and flags, and a mismatch takes nginx
+down at the next restart.
 
 ```
 /opt/bot-defender-src/contrib/waf/install-modsecurity-nginx.sh

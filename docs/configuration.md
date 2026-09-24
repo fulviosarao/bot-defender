@@ -71,6 +71,7 @@ excludes the request from counting (framework prefetches such as Next.js
 | `robots.mode` | `nginx` (served by nginx from the generated file, overrides whatever the CMS would serve), `file` (written to `robots.root/robots.txt`), `off` |
 | `robots.source` | optional path to your own robots.txt used as base; the AI-trainer group and the honeypot line are appended only when missing |
 | `honeypot_inject` | insert the invisible link |
+| `access_log` | path of the site's normal access log, for server blocks that have no `access_log` line of their own (the snippet then writes both the normal log and the decision log) |
 
 `prelaunch` and `internal` force a `Disallow: /` robots.txt and add
 `X-Robots-Tag: noindex, nofollow`. Note that nginx `add_header` in a
@@ -80,7 +81,8 @@ their own headers must repeat it.
 ## nginx
 
 `legacy_prefix`: emit alias variables and a `<prefix>_public` zone for server
-blocks written before bot-defender (see README, *Compatibility*). Empty by default.
+blocks written before bot-defender (see README, *Compatibility*). A string or a
+list of prefixes. Empty by default.
 
 ## crowdsec
 

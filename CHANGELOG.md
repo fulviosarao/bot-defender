@@ -10,6 +10,7 @@
   (builds the connector for the running version), per-site blocking helper,
   audit-log report, apt hook that disables the WAF instead of breaking nginx
 - docs/server-runbook.md: step-by-step procedure for a new server and the weekly review table
+- `nginx.legacy_prefix` accepts a list; per-site `access_log` for server blocks without their own log line
 
 ## 1.0.0 — 2026-09-24
 
