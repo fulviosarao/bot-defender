@@ -8,8 +8,9 @@ LIB="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 DAYS="${1:-7}"
 OUTDIR=/var/log/bot-defender; mkdir -p "$OUTDIR"
 OUT="$OUTDIR/weekly-$(date +%Y-%m-%d).txt"
+HOST=$(hostname -f 2>/dev/null || hostname)
 {
-  echo "bot-defender weekly report — $(hostname -f 2>/dev/null || hostname) — $(date -d "$DAYS days ago" +%Y-%m-%d) .. $(date -d yesterday +%Y-%m-%d)"
+  echo "bot-defender weekly report — $HOST — $(date -d "$DAYS days ago" +%Y-%m-%d) .. $(date -d yesterday +%Y-%m-%d)"
   echo "generated $(date '+%Y-%m-%d %H:%M %Z')"
   echo; echo "######## 1. Traffic and bot-defender decisions"; echo
   bash "$LIB/report.sh" --days "$DAYS" --top 12 2>&1
@@ -37,24 +38,14 @@ OUT="$OUTDIR/weekly-$(date +%Y-%m-%d).txt"
   echo "  - Rules in 'log' mode with many hits and no false positives: switch them to 'block'"
 } > "$OUT" 2>&1
 echo "report written to $OUT"
+
 MAILCONF=/etc/bot-defender/mail.conf
-if [ -f "$MAILCONF" ]; then
-  python3 - "$MAILCONF" "$OUT" <<'PY'
-import sys, smtplib, ssl, configparser
-from email.message import EmailMessage
-cfg = configparser.ConfigParser(); cfg.read(sys.argv[1]); m = cfg["mail"]
-body = open(sys.argv[2], errors="replace").read()
-msg = EmailMessage()
-msg["Subject"] = f"[bot-defender] weekly report {m.get('hostname', '')} {sys.argv[2].split('weekly-')[-1][:-4]}".replace("  ", " ")
-msg["From"] = m["from"]; msg["To"] = m["to"]
-msg.set_content(body)
-port = int(m.get("port", "587"))
-if m.get("tls", "starttls") == "ssl":
-    s = smtplib.SMTP_SSL(m["host"], port, context=ssl.create_default_context(), timeout=60)
-else:
-    s = smtplib.SMTP(m["host"], port, timeout=60); s.starttls(context=ssl.create_default_context())
-if m.get("user"): s.login(m["user"], m["password"])
-s.send_message(msg); s.quit()
-print("mailed to", m["to"])
-PY
+[ -f "$MAILCONF" ] || exit 0
+SUBJECT="[bot-defender] weekly report $HOST $(date +%Y-%m-%d)"
+CMD=$(awk '/^command *=/{sub(/^[^=]*= */,""); print}' "$MAILCONF")
+if [ -n "$CMD" ]; then
+  # delivery through an external command: subject as first argument, body on stdin
+  $CMD "$SUBJECT" < "$OUT" && echo "mailed via command"
+  exit 0
 fi
+python3 "$LIB/sendmail.py" "$MAILCONF" "$OUT" "$SUBJECT"

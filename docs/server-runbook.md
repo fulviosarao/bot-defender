@@ -113,6 +113,10 @@ to = you@example.com
 hostname = server-name
 ```
 
+If the server already has a working sender (a site's mail script, sendmail),
+use `command = <program> <recipient>` instead of the SMTP keys: the program gets
+the subject as first argument and the report on stdin.
+
 Check: `bot-defender weekly` runs without errors and the mail arrives.
 
 ## 5. Hand-over

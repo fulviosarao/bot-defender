@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.1 — 2026-09-24
+
+- weekly report: delivery through an external command (`command =` in mail.conf) besides SMTP
+
 ## 1.1.0 — 2026-09-24
 
 - `report --days N` reads rotated logs for multi-day analysis

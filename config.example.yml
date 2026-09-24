@@ -246,3 +246,7 @@ crowdsec:
 #   from = reports@example.com
 #   to = you@example.com
 #   hostname = web-01
+# Or, to reuse a sender the server already has (sendmail, a site's mail script):
+#   [mail]
+#   command = /usr/local/bin/send-report you@example.com
+# The command receives the subject as first argument and the body on stdin.
