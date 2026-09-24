@@ -1,0 +1,230 @@
+# bot-defender — configuration
+# Copy to /etc/bot-defender/config.yml and edit. Then run: bot-defender apply
+#
+# Every rule has an `action`:
+#   block  -> nginx answers 403
+#   log    -> request is served, but recorded in the decision log (dry run)
+#   off    -> rule disabled
+# Start with `log` on a new server, read `bot-defender report`, then switch to `block`.
+
+version: 1
+
+# IPs that are never rate limited, never treated as scrapers or datacenter
+# clients, and whitelisted in CrowdSec. Put the server's own public IPs here
+# (both IPv4 and IPv6!) so cron jobs and internal scripts keep working.
+trusted_ips:
+  - 127.0.0.1/32
+  - ::1/128
+
+rules:
+  # SEO scrapers, headless browsers and generic crawlers that bring no visitors.
+  # Case-insensitive regular expressions matched against the User-Agent.
+  bad_bots:
+    action: block
+    patterns:
+      - mj12
+      - ahrefs
+      - semrush
+      - dotbot
+      - blexbot
+      - bytespider
+      - petalbot
+      - barkrowler
+      - dataforseo
+      - serpstat
+      - multimodalcrawler
+      - headlesschrome
+      - phantomjs
+      - '\(compatible; crawler\)'
+
+  # Crawlers that copy the web to train AI models. AI *reader* agents that fetch
+  # a page on behalf of a user (ChatGPT-User, OAI-SearchBot, Perplexity-User,
+  # Claude-User, Claude-SearchBot) are NOT listed: they can bring visitors.
+  ai_trainers:
+    action: block
+    patterns:
+      - gptbot
+      - claudebot
+      - ccbot
+      - meta-externalagent
+      - google-extended
+      - applebot-extended
+      - googleother
+      - amazonbot
+      - deepseek
+      - cohere
+      - ai2bot
+      - diffbot
+      - omgili
+      - timpibot
+      - imagesift
+      - youbot
+    # Exact names written to robots.txt (Disallow: /) for the polite ones.
+    robots_names:
+      - GPTBot
+      - ClaudeBot
+      - CCBot
+      - Google-Extended
+      - Applebot-Extended
+      - GoogleOther
+      - meta-externalagent
+      - Bytespider
+      - Amazonbot
+      - DeepSeekBot
+      - Diffbot
+      - omgilibot
+      - Timpibot
+      - ImagesiftBot
+      - cohere-ai
+      - AI2Bot
+      - YouBot
+
+  # Programmatic HTTP clients (empty User-Agent, python, curl, wget ...).
+  # Trusted IPs are exempt, so your own scripts keep working.
+  scrapers:
+    action: block
+    block_empty_user_agent: true
+    patterns:
+      - python
+      - scrapy
+      - aiohttp
+      - httpx\b
+      - libwww
+      - \blwp
+      - java/
+      - okhttp
+      - go-http-client
+      - node-fetch
+      - axios
+      - guzzle
+      - curl
+      - wget
+      - httpclient
+      - winhttp
+      - php/
+
+  # Requests that claim to be a normal browser (Mozilla/...) but come from a
+  # cloud/hosting provider network. Real people do not browse from Hetzner.
+  # Networks are resolved from the ASN list via RIPEstat (bot-defender update-asn).
+  datacenter_browsers:
+    action: block
+    asns:
+      - 24940    # Hetzner
+      - 396982   # Google Cloud (customer VMs; Google's own crawlers use AS15169)
+      - 16509    # Amazon AWS
+      - 14618    # Amazon AWS
+      - 14061    # DigitalOcean
+      - 16276    # OVH
+      - 8075     # Microsoft Azure
+      - 45102    # Alibaba Cloud
+      - 20473    # Vultr
+      - 63949    # Linode / Akamai
+      - 31898    # Oracle Cloud
+      - 51167    # Contabo
+      - 12876    # Scaleway
+      - 132203   # Tencent Cloud
+      - 136907   # Huawei Cloud
+    # User-Agents that are never considered "a browser" even if they contain
+    # Mozilla/: search engines, link previews, monitors, AI readers.
+    good_bot_patterns:
+      - bot
+      - crawl
+      - spider
+      - slurp
+      - yandex
+      - google-inspectiontool
+      - feedfetcher
+      - uptimerobot
+      - pingdom
+      - statuscake
+      - facebookexternalhit
+      - facebot
+      - whatsapp
+      - telegram
+      - skypeuripreview
+      - linkedin
+      - pinterest
+      - embedly
+      - preview
+      - validator
+      - lighthouse
+      - pagespeed
+      - gtmetrix
+      - chatgpt-user
+      - perplexity-user
+      - claude-user
+
+  # Hidden path listed in robots.txt as disallowed. Nobody legitimate requests
+  # it. Whoever does gets 403 here and a long ban from CrowdSec.
+  # Set `honeypot_inject: true` on a site to add an invisible link to its pages.
+  honeypot:
+    action: block
+    path: /bot-trap/
+
+rate_limit:
+  # Zone `bd_public`, usable by any server block. Requests per second per IP.
+  default:
+    rate: 10
+    burst: 50
+  # Requests carrying these query arguments are not counted (Next.js prefetches
+  # send bursts of ?_rsc=... that would ban a real visitor).
+  ignore_query_args:
+    - _rsc
+
+logging:
+  # Decision log: one line per request with the rule that matched.
+  file: /var/log/nginx/bot-defender.log
+  # matched -> only requests that hit a rule (blocked or dry-run)
+  # all     -> every request
+  # off
+  mode: matched
+
+sites:
+  - name: example
+    domains: [example.com, www.example.com]
+    # production -> rules above
+    # prelaunch  -> rules above + robots Disallow all + X-Robots-Tag noindex
+    # internal   -> every bot/crawler gets 403, robots Disallow all, noindex
+    policy: production
+    rate_limit:
+      rate: 10
+      burst: 50
+    # Paths (regex, anchored at start) that bypass every rule: webhooks, APIs
+    # called by external HTTP clients.
+    exempt_paths: []
+    # Paths (regex, anchored at start) exempt from rate limiting only.
+    rate_limit_exempt_paths: []
+    robots:
+      # nginx -> served by nginx from a generated file (works with any CMS)
+      # file  -> written to <root>/robots.txt
+      # off   -> not managed
+      mode: nginx
+      # Optional: your own robots.txt to use as base (Sitemap line, custom rules).
+      source: ""
+      root: ""
+    honeypot_inject: false
+
+nginx:
+  # Servers that already had hand-written maps like `$acme_bad_bot` and a zone
+  # `acme_public` can keep them working: set the prefix and bot-defender emits
+  # aliases ($acme_is_bot, $acme_bad_bot, $acme_ai_trainer, $acme_scraper_ua,
+  # $acme_local_ip, zone acme_public). Leave empty on a new server.
+  legacy_prefix: ""
+
+crowdsec:
+  enabled: false
+  # firewall -> crowdsec-firewall-bouncer (nftables), drops banned IPs for every port
+  # none     -> detection only (cscli decisions list)
+  bouncer: firewall
+  ban_duration: 4h
+  honeypot_ban: 24h
+  collections:
+    - crowdsecurity/nginx
+    - crowdsecurity/base-http-scenarios
+    - crowdsecurity/http-cve
+    - crowdsecurity/sshd
+  # Storm of 403/429 from one IP (bots that keep hammering after being blocked).
+  storm:
+    count: 30
+    window_seconds: 60
+    ban: 2h

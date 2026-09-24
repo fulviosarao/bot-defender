@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# bot-defender — command line entry point
+set -euo pipefail
+
+CONFIG="${BOT_DEFENDER_CONFIG:-/etc/bot-defender/config.yml}"
+LIB="$(cd "$(dirname "$(readlink -f "$0")")/../lib" && pwd)"
+NGINX_DIR=/etc/nginx/bot-defender
+HTTP_CONF=/etc/nginx/conf.d/bot-defender.conf
+CIDR_FILE=$NGINX_DIR/datacenter-cidrs.conf
+BACKUP_ROOT=/var/backups/bot-defender
+STATE=/var/lib/bot-defender
+
+usage() {
+  cat <<EOF
+bot-defender — configurable bot, scraper and AI-crawler defense for nginx
+
+Usage: bot-defender <command> [options]
+
+  apply [--restart]  render config.yml -> nginx (+ CrowdSec), test and reload (or restart)
+  update-asn         refresh datacenter network list from RIPEstat and reload nginx
+  check              validate config and show what apply would write (no changes)
+  test [domain]      send test requests to each configured site and check answers
+  report [options]   analyse yesterday's traffic (see report --help)
+  status             decisions in the last 24h and active CrowdSec bans
+  unban <ip>         lift a CrowdSec ban
+  uninstall          remove generated nginx files (config and CrowdSec are kept)
+
+Config: $CONFIG  (override with BOT_DEFENDER_CONFIG=...)
+EOF
+}
+
+need_root() { [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }; }
+log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33mwarning:\033[0m %s\n' "$*" >&2; }
+
+render() {
+  local out="$1"
+  rm -rf "$out"; mkdir -p "$out"
+  python3 "$LIB/render.py" "$CONFIG" "$out"
+}
+
+summary() { python3 -c "import json,sys; d=json.load(open('$1/summary.json')); print(eval(sys.argv[1]))" "$2"; }
+
+ensure_cidr_file() {
+  local out="$1"
+  local dc_enabled asns
+  dc_enabled=$(summary "$out" "d['dc_enabled']")
+  asns=$(summary "$out" "' '.join(str(a) for a in d['asns'])")
+  if [ "$dc_enabled" = "True" ] && [ -n "$asns" ] && [ ! -s "$CIDR_FILE" ]; then
+    log "Fetching datacenter networks for the first time (ASN: $asns)"
+    mkdir -p "$NGINX_DIR"
+    python3 "$LIB/update_asn.py" "$CIDR_FILE" $asns || warn "ASN fetch failed; datacenter rule inactive until update-asn succeeds"
+  fi
+  [ -f "$CIDR_FILE" ] || { mkdir -p "$NGINX_DIR"; echo "# empty — run bot-defender update-asn" > "$CIDR_FILE"; }
+}
+
+install_files() {
+  # copy rendered tree to / after backing up what it replaces
+  local out="$1" stamp backup
+  stamp=$(date +%Y%m%d-%H%M%S); backup="$BACKUP_ROOT/$stamp"
+  mkdir -p "$backup"
+  (cd "$out" && find . -type f ! -name summary.json ! -path './etc/crowdsec/*' -print0) | while IFS= read -r -d '' f; do
+    local dest="/${f#./}"
+    if [ -f "$dest" ] && ! cmp -s "$out/$f" "$dest"; then
+      mkdir -p "$backup/$(dirname "$dest")"; cp -a "$dest" "$backup/$dest"
+    fi
+    mkdir -p "$(dirname "$dest")"
+    install -m 0644 "$out/$f" "$dest"
+  done
+  # remove per-site files for sites no longer in config
+  if [ -d "$NGINX_DIR/sites" ]; then
+    for f in "$NGINX_DIR"/sites/*.conf; do
+      [ -e "$f" ] || continue
+      [ -f "$out/${f#/}" ] || { mkdir -p "$backup$NGINX_DIR/sites"; mv "$f" "$backup$NGINX_DIR/sites/"; warn "removed stale $f"; }
+    done
+  fi
+  rmdir "$backup" 2>/dev/null || log "Previous versions saved in $backup"
+}
+
+check_includes() {
+  local out="$1" slug domains
+  python3 - "$out/summary.json" <<'PY'
+import json, sys, glob, re
+d = json.load(open(sys.argv[1]))
+enabled = " ".join(open(f).read() for f in glob.glob("/etc/nginx/sites-enabled/*"))
+for s in d["sites"]:
+    inc = f"/etc/nginx/bot-defender/sites/{s['slug']}.conf"
+    if inc not in enabled:
+        print(f"warning: site '{s['name']}' — no server block includes {inc}", file=sys.stderr)
+    else:
+        # the block must define its own access_log, otherwise the decision log replaces the default log
+        for f in glob.glob("/etc/nginx/sites-enabled/*"):
+            txt = open(f).read()
+            if inc in txt and not re.search(r"^\s*access_log\s+/", txt, re.M):
+                print(f"warning: {f} includes the site snippet but defines no access_log; add one or the default access.log stops receiving its requests", file=sys.stderr)
+PY
+}
+
+setup_crowdsec() {
+  local out="$1"
+  local enabled bouncer collections
+  enabled=$(summary "$out" "d['crowdsec']['enabled']")
+  [ "$enabled" = "True" ] || return 0
+  bouncer=$(summary "$out" "d['crowdsec']['bouncer']")
+  collections=$(summary "$out" "' '.join(d['crowdsec']['collections'])")
+  local apt="DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confold"
+  if ! command -v cscli >/dev/null; then
+    log "Installing CrowdSec"
+    curl -fsSL https://install.crowdsec.net | sh
+    eval "$apt crowdsec"
+  fi
+  if [ "$bouncer" = "firewall" ] && ! dpkg -s crowdsec-firewall-bouncer-nftables >/dev/null 2>&1 \
+      && ! dpkg -s crowdsec-firewall-bouncer-iptables >/dev/null 2>&1; then
+    log "Installing CrowdSec firewall bouncer (nftables)"
+    eval "$apt crowdsec-firewall-bouncer-nftables"
+  fi
+  # now that the package exists, install our parsers, scenarios, profiles and acquisition files
+  (cd "$out" && find ./etc/crowdsec -type f -print0 2>/dev/null) | while IFS= read -r -d '' f; do
+    local dest="/${f#./}"
+    if [ -f "$dest" ] && ! cmp -s "$out/$f" "$dest"; then mkdir -p "$BACKUP_ROOT/crowdsec-$(date +%Y%m%d)"; cp -a "$dest" "$BACKUP_ROOT/crowdsec-$(date +%Y%m%d)/"; fi
+    mkdir -p "$(dirname "$dest")"; install -m 0644 "$out/$f" "$dest"
+  done
+  # avoid reading nginx logs twice if the install wizard already registered them
+  if [ -f /etc/crowdsec/acquis.yaml ] && grep -q "nginx" /etc/crowdsec/acquis.yaml; then
+    rm -f /etc/crowdsec/acquis.d/bot-defender-nginx.yaml
+    log "CrowdSec already acquires nginx logs via acquis.yaml; skipping ours"
+  fi
+  for c in $collections; do cscli collections install "$c" >/dev/null 2>&1 || warn "could not install collection $c"; done
+  if systemctl is-active --quiet crowdsec; then systemctl reload crowdsec; else systemctl enable --now crowdsec; fi
+  if [ "$bouncer" = "firewall" ]; then systemctl enable --now crowdsec-firewall-bouncer >/dev/null 2>&1 || true; fi
+  if systemctl is-active --quiet fail2ban && fail2ban-client status 2>/dev/null | grep -qi nginx; then
+    warn "fail2ban has an nginx jail active; CrowdSec now covers HTTP abuse, consider disabling that jail"
+  fi
+  log "CrowdSec ready: $(cscli scenarios list -o raw 2>/dev/null | grep -c bot-defender/) local scenarios loaded"
+}
+
+cmd_check() {
+  local out; out=$(mktemp -d)
+  render "$out"
+  echo "Config OK. Files that apply would write:"
+  (cd "$out" && find . -type f ! -name summary.json | sed 's|^\.||' | sort)
+  echo; echo "Rule actions: $(summary "$out" "d['actions']")"
+  check_includes "$out" || true
+  rm -rf "$out"
+}
+
+cmd_apply() {
+  need_root
+  [ -f "$CONFIG" ] || { echo "no config at $CONFIG — copy config.example.yml there first" >&2; exit 1; }
+  local out; out=$(mktemp -d)
+  render "$out"
+  ensure_cidr_file "$out"
+  install_files "$out"
+  touch "$(summary "$out" "d['log_file']")"; chown www-data:adm "$(summary "$out" "d['log_file']")" 2>/dev/null || true
+  if nginx -t 2>/tmp/bot-defender-nginx-t; then
+    reload_nginx "$RESTART"
+  else
+    cat /tmp/bot-defender-nginx-t >&2
+    echo "nginx -t failed. Restore with the backup shown above (or fix the config and apply again)." >&2
+    exit 1
+  fi
+  check_includes "$out" || true
+  setup_crowdsec "$out"
+  mkdir -p "$STATE"; cp "$out/summary.json" "$STATE/summary.json"
+  rm -rf "$out"
+  log "done"
+}
+
+reload_nginx() {
+  # `nginx -t` cannot catch everything: changing the key of an existing limit_req zone is
+  # rejected only by the running master, so read the error log after the reload.
+  local mode="${1:-}" since
+  since=$(date '+%Y/%m/%d %H:%M:%S')
+  if [ "$mode" = "--restart" ]; then systemctl restart nginx; log "nginx restarted"; else systemctl reload nginx; fi
+  sleep 1
+  if awk -v s="$since" '$1" "$2 >= s && /\[emerg\]/' /var/log/nginx/error.log | grep -q .; then
+    awk -v s="$since" '$1" "$2 >= s && /\[emerg\]/' /var/log/nginx/error.log >&2
+    echo "nginx rejected the reload and keeps running the previous configuration." >&2
+    echo "Fix the issue above, or run: bot-defender apply --restart  (a full restart also accepts zone key changes)" >&2
+    exit 1
+  fi
+  [ "$mode" = "--restart" ] || log "nginx reloaded"
+}
+
+cmd_update_asn() {
+  need_root
+  [ -f "$STATE/summary.json" ] || { echo "run apply first" >&2; exit 1; }
+  local asns; asns=$(summary "$STATE" "' '.join(str(a) for a in d['asns'])")
+  [ -n "$asns" ] || { echo "no ASN configured"; exit 0; }
+  cp -a "$CIDR_FILE" "$CIDR_FILE.prev" 2>/dev/null || true
+  python3 "$LIB/update_asn.py" "$CIDR_FILE" $asns
+  if nginx -t >/dev/null 2>&1; then reload_nginx; else
+    [ -f "$CIDR_FILE.prev" ] && mv "$CIDR_FILE.prev" "$CIDR_FILE"; echo "new list broke nginx -t; previous list restored" >&2; exit 1; fi
+}
+
+cmd_status() {
+  local logf; logf=$(summary "$STATE" "d['log_file']" 2>/dev/null || echo /var/log/nginx/bot-defender.log)
+  echo "Decisions in the last 24h ($logf):"
+  if [ -s "$logf" ]; then
+    awk -v since="$(date -d '24 hours ago' +%Y-%m-%dT%H:%M:%S)" '$1 >= since {print $3}' "$logf" | sort | uniq -c | sort -rn | sed 's/^/  /'
+  else echo "  (empty)"; fi
+  if command -v cscli >/dev/null; then
+    echo; echo "CrowdSec active bans: $(cscli decisions list -o raw 2>/dev/null | tail -n +2 | wc -l)"
+    cscli decisions list 2>/dev/null | head -30
+  fi
+}
+
+cmd_uninstall() {
+  need_root
+  rm -f "$HTTP_CONF"; rm -rf "$NGINX_DIR"
+  echo "Removed $HTTP_CONF and $NGINX_DIR."
+  echo "Now delete the 'include /etc/nginx/bot-defender/sites/*.conf' lines from your server blocks, then: nginx -t && systemctl reload nginx"
+  echo "Config ($CONFIG), CrowdSec and $STATE were left in place."
+}
+
+RESTART="${2:-}"
+case "${1:-}" in
+  apply) cmd_apply ;;
+  check) cmd_check ;;
+  update-asn) cmd_update_asn ;;
+  test) shift; exec bash "$LIB/test.sh" "$CONFIG" "$@" ;;
+  report) shift; exec bash "$LIB/report.sh" "$@" ;;
+  status) cmd_status ;;
+  unban) cscli decisions delete -i "${2:?ip}" ;;
+  uninstall) cmd_uninstall ;;
+  -h|--help|help|"") usage ;;
+  *) echo "unknown command: $1" >&2; usage >&2; exit 1 ;;
+esac
