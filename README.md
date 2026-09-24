@@ -12,7 +12,7 @@ from a single request (User-Agent, source network, path, request rate) is
 rendered as plain nginx configuration you can read.
 
 ```
-git clone https://github.com/<you>/bot-defender.git
+git clone https://github.com/fulviosarao/bot-defender.git
 cd bot-defender && sudo ./install.sh
 sudo nano /etc/bot-defender/config.yml      # trusted_ips, sites
 sudo bot-defender check
