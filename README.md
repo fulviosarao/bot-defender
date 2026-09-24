@@ -124,7 +124,8 @@ from another machine.
 ## Operate
 
 ```
-bot-defender report [--date yesterday|today|YYYY-MM-DD] [--asn] [--top N]
+bot-defender report [--date yesterday|today|YYYY-MM-DD] [--days N] [--asn] [--top N]
+bot-defender weekly              # past week: traffic, WAF, CrowdSec; mailed if mail.conf exists
 bot-defender status          # decisions in the last 24h, active CrowdSec bans
 bot-defender unban <ip>
 bot-defender update-asn      # refresh datacenter networks (weekly cron does this)
@@ -136,6 +137,27 @@ self-declared bots were served, browser-like traffic grouped by network, and
 what each rule caught. When you see a new crawler, add a pattern to the config,
 run `apply`, commit the config in your own private repository, pull it on the
 other servers. That is the "learning" in this tool: explicit and reviewable.
+
+### Weekly report
+
+`install.sh` schedules `bot-defender weekly` every Monday at 07:00. The report
+covers traffic and decisions of the past 7 days, the WAF audit log when the
+WAF is installed, CrowdSec alerts and bans, and a short health check, and ends
+with the questions to answer before changing the config. It is written to
+`/var/log/bot-defender/` and mailed when `/etc/bot-defender/mail.conf` exists
+(format in `config.example.yml`). [docs/server-runbook.md](docs/server-runbook.md)
+has the decision table for the review.
+
+### WAF (optional)
+
+`contrib/waf/install-modsecurity-nginx.sh` installs ModSecurity v3 with the
+OWASP Core Rule Set for the distribution nginx, building the connector module
+for the exact nginx version. Every site starts in DetectionOnly (audit log,
+nothing blocked); `contrib/waf/enable-blocking.sh <site> [excluded paths]`
+switches one site to blocking. An apt hook disables the WAF, instead of
+leaving nginx down, if a future nginx upgrade breaks the module.
+`contrib/waf/waf-report.sh [days]` summarises the audit log. Bot Defender and
+a WAF are complementary: one decides who gets in, the other checks what they ask for.
 
 ### Decision log
 
@@ -179,8 +201,10 @@ lib/render.py          config.yml -> nginx, robots.txt, CrowdSec files
 lib/update_asn.py      ASN -> CIDR list (RIPEstat), cached under /var/lib/bot-defender
 lib/report.sh          traffic report
 lib/test.sh            request-level checks
+lib/weekly.sh          weekly report (+ mail)
+contrib/waf/           ModSecurity + OWASP CRS installer, per-site blocking, audit report
 config.example.yml     documented configuration
-docs/                  configuration reference, how it works
+docs/                  configuration reference, how it works, server runbook
 ```
 
 ## License

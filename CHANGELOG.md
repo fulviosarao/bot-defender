@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.0 — 2026-09-24
+
+- `report --days N` reads rotated logs for multi-day analysis
+- `bot-defender weekly`: past-week report (traffic, decisions, WAF audit, CrowdSec, health)
+  written to /var/log/bot-defender and mailed via SMTP when mail.conf exists;
+  cron every Monday 07:00 installed by install.sh
+- `contrib/waf/`: ModSecurity v3 + OWASP CRS installer for the distribution nginx
+  (builds the connector for the running version), per-site blocking helper,
+  audit-log report, apt hook that disables the WAF instead of breaking nginx
+- docs/server-runbook.md: step-by-step procedure for a new server and the weekly review table
+
 ## 1.0.0 — 2026-09-24
 
 First release. License: MIT with an attribution clause for commercial use.

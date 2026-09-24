@@ -228,3 +228,16 @@ crowdsec:
     count: 30
     window_seconds: 60
     ban: 2h
+
+# Weekly report (Monday 07:00, installed by install.sh): written to
+# /var/log/bot-defender/weekly-<date>.txt. To receive it by mail create
+# /etc/bot-defender/mail.conf:
+#   [mail]
+#   host = smtp.example.com
+#   port = 587
+#   tls = starttls          ; or ssl
+#   user = reports@example.com
+#   password = secret
+#   from = reports@example.com
+#   to = you@example.com
+#   hostname = web-01

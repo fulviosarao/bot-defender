@@ -20,7 +20,8 @@ Usage: bot-defender <command> [options]
   update-asn         refresh datacenter network list from RIPEstat and reload nginx
   check              validate config and show what apply would write (no changes)
   test [domain]      send test requests to each configured site and check answers
-  report [options]   analyse yesterday's traffic (see report --help)
+  report [options]   analyse traffic (yesterday, or --days N; see report --help)
+  weekly [days]      full report of the past week (traffic, WAF, CrowdSec), mailed if mail.conf exists
   status             decisions in the last 24h and active CrowdSec bans
   unban <ip>         lift a CrowdSec ban
   uninstall          remove generated nginx files (config and CrowdSec are kept)
@@ -220,6 +221,7 @@ case "${1:-}" in
   update-asn) cmd_update_asn ;;
   test) shift; exec bash "$LIB/test.sh" "$CONFIG" "$@" ;;
   report) shift; exec bash "$LIB/report.sh" "$@" ;;
+  weekly) shift; exec bash "$LIB/weekly.sh" "$@" ;;
   status) cmd_status ;;
   unban) cscli decisions delete -i "${2:?ip}" ;;
   uninstall) cmd_uninstall ;;
