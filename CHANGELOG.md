@@ -2,7 +2,7 @@
 
 ## 1.0.0 — 2026-09-24
 
-First release.
+First release. License: MIT with an attribution clause for commercial use.
 
 - nginx rules: bad bots, AI training crawlers, programmatic clients, browser
   User-Agents from datacenter networks (ASN based), honeypot path, per-site

@@ -185,4 +185,7 @@ docs/                  configuration reference, how it works
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Free software under the MIT License with one addition: if you use it in a paid
+product or service, credit *Bot Defender by Fulvio Sarao — https://sarao.it/bot-defender/*
+somewhere your customers can see it. Personal and non-commercial use only
+requires keeping the copyright notice. See [LICENSE](LICENSE).
