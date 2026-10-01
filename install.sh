@@ -19,6 +19,8 @@ cat > /etc/cron.d/bot-defender <<'EOF'
 # bot-defender: refresh datacenter network list weekly
 MAILTO=""
 30 5 * * 1 root /usr/local/bin/bot-defender update-asn >/var/log/bot-defender-asn.log 2>&1
+# refresh the public AI crawler list weekly (no-op unless lists.ai_crawlers is enabled)
+45 5 * * 1 root /usr/local/bin/bot-defender update-lists >/var/log/bot-defender-lists.log 2>&1
 # weekly report, Monday 07:00 (mailed when /etc/bot-defender/mail.conf exists)
 0 7 * * 1 root /usr/local/bin/bot-defender weekly >>/var/log/bot-defender-weekly.log 2>&1
 EOF

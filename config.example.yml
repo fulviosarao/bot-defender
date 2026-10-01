@@ -161,6 +161,22 @@ rules:
     action: block
     path: /bot-trap/
 
+# Public lists that extend the hand-written rules above. Refreshed by
+# `bot-defender update-lists` (weekly cron); the result is cached, so `apply`
+# never needs the network and a failed download keeps the previous list.
+lists:
+  # AI crawlers from https://github.com/ai-robots-txt/ai.robots.txt (MIT).
+  # Each entry is sorted by purpose: training, data (scrapers and data
+  # resellers), search, assistant, agent, other. Names of the kinds in `include`
+  # are added to rules.ai_trainers (User-Agent rule and robots.txt). Entries that
+  # would match a real browser, a search engine or a link preview are discarded.
+  ai_crawlers:
+    enabled: false
+    include: [training, data]
+    # Names never taken from the list, whatever their kind.
+    exclude:
+      - Bravebot      # crawler of the Brave search engine
+
 rate_limit:
   # Zone `bd_public`, usable by any server block. Requests per second per IP.
   default:

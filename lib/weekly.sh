@@ -30,6 +30,13 @@ HOST=$(hostname -f 2>/dev/null || hostname)
   printf "  nginx: %s   crowdsec: %s   firewall bouncer: %s\n" "$(systemctl is-active nginx)" "$(systemctl is-active crowdsec 2>/dev/null)" "$(systemctl is-active crowdsec-firewall-bouncer 2>/dev/null)"
   [ -f /root/WAF-DISABLED-README.txt ] && echo "  WARNING: WAF was disabled automatically, see /root/WAF-DISABLED-README.txt"
   echo "  datacenter list: $(grep -c ' 1;' /etc/nginx/bot-defender/datacenter-cidrs.conf 2>/dev/null) prefixes, updated $(date -r /etc/nginx/bot-defender/datacenter-cidrs.conf '+%Y-%m-%d' 2>/dev/null)"
+  if [ -f /var/lib/bot-defender/lists/ai_crawlers.json ]; then
+    echo "  AI crawler list: $(python3 -c "import json;d=json.load(open('/var/lib/bot-defender/lists/ai_crawlers.json'));print(len(d['entries']),'usable entries, updated',d['fetched'])" 2>/dev/null)"
+    if [ -s /var/log/bot-defender/lists.log ]; then
+      echo "  AI crawler list, changes in the last $DAYS days:"
+      awk -v since="$(date -d "$DAYS days ago" +%Y-%m-%d)" '$1 >= since {print "    " $0}' /var/log/bot-defender/lists.log | cut -c1-600
+    fi
+  fi
   echo "  disk: $(df -h / | awk 'NR==2{print $5" used"}')   load: $(cut -d' ' -f1-3 /proc/loadavg)"
   echo; echo "######## 5. What to look at"; echo
   echo "  - 'Self-declared bots that were served': new crawler names to add to bad_bots or ai_trainers"

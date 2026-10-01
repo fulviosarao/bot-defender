@@ -18,7 +18,7 @@ API = "https://stat.ripe.net/data/announced-prefixes/data.json?resource=AS{asn}"
 
 
 def fetch(asn):
-    req = urllib.request.Request(API.format(asn=asn), headers={"User-Agent": "bot-defender/1.0"})
+    req = urllib.request.Request(API.format(asn=asn), headers={"User-Agent": "bot-defender/1.2"})
     with urllib.request.urlopen(req, timeout=60) as resp:
         data = json.load(resp)
     prefixes = []

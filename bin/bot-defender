@@ -18,6 +18,7 @@ Usage: bot-defender <command> [options]
 
   apply [--restart]  render config.yml -> nginx (+ CrowdSec), test and reload (or restart)
   update-asn         refresh datacenter network list from RIPEstat and reload nginx
+  update-lists       refresh the public AI crawler list (lists.ai_crawlers) and apply it
   check              validate config and show what apply would write (no changes)
   test [domain]      send test requests to each configured site and check answers
   report [options]   analyse traffic (yesterday, or --days N; see report --help)
@@ -194,6 +195,18 @@ cmd_update_asn() {
     [ -f "$CIDR_FILE.prev" ] && mv "$CIDR_FILE.prev" "$CIDR_FILE"; echo "new list broke nginx -t; previous list restored" >&2; exit 1; fi
 }
 
+cmd_update_lists() {
+  need_root
+  python3 "$LIB/update_lists.py" "$CONFIG"
+  local out; out=$(mktemp -d)
+  render "$out"
+  if [ "$(summary "$out" "d['ai_list']['enabled']")" != "True" ]; then rm -rf "$out"; return 0; fi
+  log "AI crawler list: $(summary "$out" "d['ai_list']['names']") names added to rules.ai_trainers"
+  if cmp -s "$out$HTTP_CONF" "$HTTP_CONF"; then rm -rf "$out"; log "no change to apply"; return 0; fi
+  rm -rf "$out"
+  cmd_apply
+}
+
 cmd_status() {
   local logf; logf=$(summary "$STATE" "d['log_file']" 2>/dev/null || echo /var/log/nginx/bot-defender.log)
   echo "Decisions in the last 24h ($logf):"
@@ -219,6 +232,7 @@ case "${1:-}" in
   apply) cmd_apply ;;
   check) cmd_check ;;
   update-asn) cmd_update_asn ;;
+  update-lists) RESTART=""; cmd_update_lists ;;
   test) shift; exec bash "$LIB/test.sh" "$CONFIG" "$@" ;;
   report) shift; exec bash "$LIB/report.sh" "$@" ;;
   weekly) shift; exec bash "$LIB/weekly.sh" "$@" ;;

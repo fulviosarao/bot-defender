@@ -34,7 +34,10 @@ sudo bot-defender test
 | CrowdSec | Scanners, brute force, known bad IPs, repeated 403/429 | log analysis + community blocklist → firewall ban (nftables) for every port |
 
 Every rule has an `action`: `block`, `log` (serve the request but record it) or
-`off`. New servers can run in `log` mode for a few days, then switch.
+`off`. With `lists.ai_crawlers` enabled, `ai_trainers` also follows the public
+[ai.robots.txt](https://github.com/ai-robots-txt/ai.robots.txt) list, refreshed
+every week and filtered so that browsers, search engines and link previews can
+never be hit. New servers can run in `log` mode for a few days, then switch.
 
 Site policies: `production` (rules above), `prelaunch` (adds `noindex` and a
 `Disallow: /` robots.txt), `internal` (every self-declared bot gets 403).
@@ -129,6 +132,7 @@ bot-defender weekly              # past week: traffic, WAF, CrowdSec; mailed if 
 bot-defender status          # decisions in the last 24h, active CrowdSec bans
 bot-defender unban <ip>
 bot-defender update-asn      # refresh datacenter networks (weekly cron does this)
+bot-defender update-lists    # refresh the public AI crawler list (weekly cron does this)
 bot-defender uninstall
 ```
 
@@ -199,6 +203,7 @@ you migrate them to the per-site include.
 bin/bot-defender       CLI
 lib/render.py          config.yml -> nginx, robots.txt, CrowdSec files
 lib/update_asn.py      ASN -> CIDR list (RIPEstat), cached under /var/lib/bot-defender
+lib/update_lists.py    public AI crawler list -> cached names merged into ai_trainers
 lib/report.sh          traffic report
 lib/test.sh            request-level checks
 lib/weekly.sh          weekly report (+ mail)

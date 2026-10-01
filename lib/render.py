@@ -15,6 +15,8 @@ try:
 except ImportError:  # pragma: no cover
     sys.exit("python3-yaml is required (apt install python3-yaml)")
 
+from update_lists import AI_URL, KINDS, STATE, selected, token_regex
+
 NGINX_DIR = "/etc/nginx/bot-defender"
 CIDR_FILE = f"{NGINX_DIR}/datacenter-cidrs.conf"
 HTTP_CONF = "/etc/nginx/conf.d/bot-defender.conf"
@@ -79,6 +81,18 @@ def load(path):
         if not re.fullmatch(r"[a-z][a-z0-9_]*", str(x)):
             die("nginx.legacy_prefix entries must be lowercase letters, digits or _")
     ng["legacy_prefixes"] = [str(x) for x in lp]
+    lists = cfg.get("lists") or {}
+    cfg["lists"] = lists
+    ai_list = lists.get("ai_crawlers") or {}
+    lists["ai_crawlers"] = ai_list
+    ai_list.setdefault("enabled", False)
+    ai_list.setdefault("url", AI_URL)
+    ai_list.setdefault("include", ["training", "data"])
+    ai_list.setdefault("exclude", [])
+    for kind in ai_list["include"]:
+        if kind not in KINDS:
+            die(f"lists.ai_crawlers.include: unknown kind {kind} (use {', '.join(KINDS)})")
+    cfg["ai_list_names"] = list_names(cfg)
     cs = cfg.setdefault("crowdsec", {})
     cs.setdefault("enabled", False)
     cs.setdefault("bouncer", "firewall")
@@ -111,6 +125,23 @@ def load(path):
         site.setdefault("honeypot_inject", False)
         site.setdefault("access_log", "")
     return cfg
+
+
+def list_names(cfg):
+    """Names from the cached AI crawler list that the hand-written patterns do not already cover."""
+    ai_list = cfg["lists"]["ai_crawlers"]
+    rule = cfg["rules"]["ai_trainers"]
+    cache = os.path.join(STATE, "lists", "ai_crawlers.json")
+    if not ai_list["enabled"] or rule["action"] == "off" or not os.path.isfile(cache):
+        return []
+    try:
+        with open(cache) as fh:
+            entries = json.load(fh).get("entries", [])
+    except ValueError:
+        return []
+    manual = [re.compile(p, re.I) for p in rule["patterns"] + cfg["rules"]["bad_bots"]["patterns"]]
+    return [n for n in selected(entries, ai_list["include"], ai_list["exclude"])
+            if not any(rx.search(n) for rx in manual)]
 
 
 # --------------------------------------------------------------------------- nginx
@@ -163,8 +194,9 @@ def render_http(cfg):
     ua_map("$bd_is_bot", ["bot", "crawl", "spider", "slurp"], "Any self-declared bot (used by internal sites)")
     ua_map("$bd_bad_bot", r["bad_bots"]["patterns"] if r["bad_bots"]["action"] != "off" else [],
            "SEO scrapers, headless browsers, generic crawlers")
-    ua_map("$bd_ai_trainer", r["ai_trainers"]["patterns"] if r["ai_trainers"]["action"] != "off" else [],
-           "AI training crawlers")
+    ai_patterns = r["ai_trainers"]["patterns"] + [token_regex(n) for n in cfg["ai_list_names"]]
+    ua_map("$bd_ai_trainer", ai_patterns if r["ai_trainers"]["action"] != "off" else [],
+           "AI training crawlers (hand-written patterns, then names from lists.ai_crawlers)")
 
     scr = r["scrapers"]
     L.append("# Programmatic HTTP clients (raw match, before the trusted-IP exemption)")
@@ -362,7 +394,9 @@ def render_robots(cfg, s):
         base = "User-agent: *\nAllow: /\n"
     lower = base.lower()
     ai = cfg["rules"]["ai_trainers"]
-    names = [n for n in ai["robots_names"] if f"user-agent: {n.lower()}" not in lower]
+    listed = {n.lower() for n in ai["robots_names"]}
+    names = ai["robots_names"] + [n for n in cfg["ai_list_names"] if n.lower() not in listed]
+    names = [n for n in names if f"user-agent: {n.lower()}" not in lower]
     out = [base]
     if names and ai["action"] != "off":
         out.append("\n# AI training crawlers: no access")
@@ -498,6 +532,7 @@ def main():
     # Summary for the shell wrapper
     summary = {
         "asns": [int(a) for a in cfg["rules"]["datacenter_browsers"]["asns"]],
+        "ai_list": {"enabled": cfg["lists"]["ai_crawlers"]["enabled"], "names": len(cfg["ai_list_names"])},
         "dc_enabled": cfg["rules"]["datacenter_browsers"]["action"] != "off",
         "sites": [{"name": s["name"], "slug": s["slug"], "domains": s["domains"], "policy": s["policy"],
                    "robots_mode": s["robots"]["mode"], "access_log": s["access_log"]} for s in cfg["sites"]],

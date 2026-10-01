@@ -45,6 +45,33 @@ via `sub_filter`. That works for static and FastCGI sites; for proxied
 applications the upstream response must not be compressed
 (`proxy_set_header Accept-Encoding "";` in the proxy location).
 
+## lists
+
+### `ai_crawlers`
+Adds the names published by the [ai.robots.txt](https://github.com/ai-robots-txt/ai.robots.txt)
+project (MIT) to `rules.ai_trainers`: same action, same decision name
+(`ai-trainer`), same `Disallow: /` in robots.txt.
+
+- `enabled` (default false).
+- `include` (default `[training, data]`): which kinds of crawler to take.
+  Every entry is sorted by its declared purpose into `training` (model
+  training), `data` (scrapers, data providers and resellers), `search` (AI
+  search indexes), `assistant` (fetches a page for a user), `agent`, `other`.
+- `exclude`: names never taken from the list.
+- `url`: another source with the same JSON format.
+
+`bot-defender update-lists` downloads the list, stores it in
+`/var/lib/bot-defender/lists/ai_crawlers.json` and applies the configuration
+when something changed. `apply` only reads that file. Safeguards: a name is
+discarded when it contains unexpected characters, is an ordinary word, or
+would match one of the reference User-Agents (current browsers, Googlebot,
+Bingbot, Applebot, link previews, uptime monitors, AI reader agents); names are
+matched as whole User-Agent tokens; a download that fails, is not the expected
+JSON or loses more than half of its entries is ignored and the previous list
+stays in use. Names added and removed are printed, appended to
+`/var/log/bot-defender/lists.log` and shown in the weekly report. The file also
+records what was discarded and why (`skipped`).
+
 ## rate_limit
 
 `default.rate` (requests per second per IP) and `default.burst` define the zone
