@@ -14,7 +14,7 @@ HOST=$(hostname -f 2>/dev/null || hostname)
   echo "generated $(date '+%Y-%m-%d %H:%M %Z')"
   echo; echo "######## 1. Traffic and bot-defender decisions"; echo
   bash "$LIB/report.sh" --days "$DAYS" --top 12 2>&1
-  if [ -f /var/log/nginx/modsec_audit.log ] && [ -x /opt/bot-defender/contrib/waf/waf-report.sh ]; then
+  if { [ -f /var/log/modsecurity/audit.log ] || [ -f /var/log/nginx/modsec_audit.log ]; } && [ -x /opt/bot-defender/contrib/waf/waf-report.sh ]; then
     echo; echo "######## 2. WAF (ModSecurity + OWASP CRS)"; echo
     bash /opt/bot-defender/contrib/waf/waf-report.sh "$DAYS" 2>&1
     echo; echo "Sites in blocking mode: $(ls /etc/nginx/modsec/sites/ 2>/dev/null | sed 's/\.conf$//' | paste -sd' ' || echo none)"

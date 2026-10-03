@@ -5,7 +5,9 @@
 # rules that fired, the client IPs and the request lines (to spot false positives).
 DAYS=${1:-1}
 SINCE=$(date -d "$DAYS days ago" '+%Y-%m-%d')
-python3 - "$SINCE" /var/log/nginx/modsec_audit.log /var/log/nginx/modsec_audit.log.1 <<'PY'
+# Current path plus the pre-1.2.1 one under /var/log/nginx (still read while it rotates out).
+python3 - "$SINCE" /var/log/modsecurity/audit.log /var/log/modsecurity/audit.log.1 \
+  /var/log/nginx/modsec_audit.log /var/log/nginx/modsec_audit.log.1 <<'PY'
 import re, sys, os, collections
 from datetime import datetime
 since = sys.argv[1]

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1 — 2026-10-03
+
+- WAF: the audit log moves to `/var/log/modsecurity/audit.log`. Under `/var/log/nginx` it was
+  matched by the distribution's nginx logrotate rule as well as by its own, and logrotate
+  failed every night with "duplicate log entry". Re-running the installer migrates an
+  existing install; `waf-report.sh` and the weekly report read both paths meanwhile
+- WAF: the audit log is rotated with an nginx reload. libmodsecurity does not reopen
+  the file on USR1 and kept writing to the rotated one until the next reload
+
 ## 1.2.0 — 2026-10-01
 
 - `lists.ai_crawlers`: `rules.ai_trainers` can follow the public ai.robots.txt list.

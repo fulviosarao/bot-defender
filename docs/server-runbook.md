@@ -79,7 +79,7 @@ down at the next restart.
 ```
 
 This leaves every site in DetectionOnly: nothing is blocked, suspicious requests
-are written to `/var/log/nginx/modsec_audit.log`. After at least one week,
+are written to `/var/log/modsecurity/audit.log`. After at least one week,
 read `contrib/waf/waf-report.sh 7`; if the "review for false positives" list
 contains only attacks, enable blocking per site, excluding admin panels and
 APIs that receive free text or JSON:
