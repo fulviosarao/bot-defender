@@ -183,6 +183,8 @@ trusted IPs, and two local scenarios:
 
 - `bot-defender/http-honeypot`: one request to the honeypot path → ban (`honeypot_ban`)
 - `bot-defender/http-storm`: N responses 403/429 to one IP within the window → ban (`storm.ban`)
+- `bot-defender/http-login-bf` (with `login_guard.enabled`): wrong logins → bans that grow
+  with each repeat (`login_guard.bans`)
 
 Bans are enforced in dedicated nftables tables (`crowdsec`, `crowdsec6`), so they
 do not interfere with iptables rules or `iptables-persistent`. If fail2ban runs an

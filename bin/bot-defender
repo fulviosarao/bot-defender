@@ -54,6 +54,11 @@ ensure_cidr_file() {
     python3 "$LIB/update_asn.py" "$CIDR_FILE" $asns || warn "ASN fetch failed; datacenter rule inactive until update-asn succeeds"
   fi
   [ -f "$CIDR_FILE" ] || { mkdir -p "$NGINX_DIR"; echo "# empty — run bot-defender update-asn" > "$CIDR_FILE"; }
+  # rate_limit.exempt_ips_file is written by an external job: nginx -t needs it to exist
+  local ips_file; ips_file=$(summary "$out" "d['rl_exempt_ips_file']")
+  if [ -n "$ips_file" ] && [ ! -f "$ips_file" ]; then
+    mkdir -p "$(dirname "$ips_file")"; echo "# empty — filled by the job that keeps rate_limit.exempt_ips_file" > "$ips_file"
+  fi
 }
 
 install_files() {
@@ -122,6 +127,10 @@ setup_crowdsec() {
     if [ -f "$dest" ] && ! cmp -s "$out/$f" "$dest"; then mkdir -p "$BACKUP_ROOT/crowdsec-$(date +%Y%m%d)"; cp -a "$dest" "$BACKUP_ROOT/crowdsec-$(date +%Y%m%d)/"; fi
     mkdir -p "$(dirname "$dest")"; install -m 0644 "$out/$f" "$dest"
   done
+  # crowdsec.login_guard switched off: its scenario goes away
+  if [ ! -f "$out/etc/crowdsec/scenarios/bot-defender-http-login-bf.yaml" ]; then
+    rm -f /etc/crowdsec/scenarios/bot-defender-http-login-bf.yaml
+  fi
   # avoid reading nginx logs twice if the install wizard already registered them
   if [ -f /etc/crowdsec/acquis.yaml ] && grep -q "nginx" /etc/crowdsec/acquis.yaml; then
     rm -f /etc/crowdsec/acquis.d/bot-defender-nginx.yaml

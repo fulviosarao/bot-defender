@@ -186,6 +186,9 @@ rate_limit:
   # send bursts of ?_rsc=... that would ban a real visitor).
   ignore_query_args:
     - _rsc
+  # Optional nginx geo file (`1.2.3.4 1;` per line) of IPs not rate limited,
+  # kept by a job of yours (e.g. signed-in staff). Empty file created by apply.
+  # exempt_ips_file: /etc/nginx/bot-defender/staff-ips.conf
 
 logging:
   # Decision log: one line per request with the rule that matched.
@@ -249,6 +252,15 @@ crowdsec:
     count: 30
     window_seconds: 60
     ban: 2h
+  # Wrong logins (POST answered 401 on these paths): attempts within window → ban;
+  # each repeat within memory gets the next, longer ban. Off by default.
+  login_guard:
+    enabled: false
+    paths: []            # e.g. [/api/admin/auth/staff/login]
+    attempts: 3
+    window: 1h
+    bans: [15m, 4h, 87600h]
+    memory: 720h         # keep db_config.flush.max_age in CrowdSec >= this
 
 # Weekly report (Monday 07:00, installed by install.sh): written to
 # /var/log/bot-defender/weekly-<date>.txt. To receive it by mail create

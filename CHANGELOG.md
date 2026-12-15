@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0 — 2026-12-15
+
+- `crowdsec.login_guard`: scenario `bot-defender/http-login-bf` for wrong logins (POST answered
+  401 on the listed paths) and a profile whose ban grows with each repeat: 15 minutes,
+  4 hours, then 10 years by default. The count covers the IP's decisions over `memory`
+- `rate_limit.exempt_ips_file`: nginx geo file of IPs the rate limiter does not count,
+  kept by an external job (e.g. staff who signed in). `apply` creates it empty when missing
+- `apply` removes the login scenario when `login_guard` is switched off
+
 ## 1.2.1 — 2026-10-03
 
 - WAF: the audit log moves to `/var/log/modsecurity/audit.log`. Under `/var/log/nginx` it was

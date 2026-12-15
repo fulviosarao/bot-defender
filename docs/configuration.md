@@ -79,6 +79,12 @@ records what was discarded and why (`skipped`).
 excludes the request from counting (framework prefetches such as Next.js
 `?_rsc=`). Trusted IPs and `rate_limit_exempt_paths` are never counted.
 
+`exempt_ips_file` (optional, absolute path): an nginx `geo` file (`1.2.3.4 1;`
+per line) whose IPs are not counted by the rate limiter and nothing else: every
+other rule still applies to them. The file is kept by a job of yours, for
+example one that lists the IPs of staff members who signed in; `apply` creates
+it empty when missing, so `nginx -t` passes. The job reloads nginx after a change.
+
 ## logging
 
 `file`: decision log path. `mode`: `matched` (only requests that hit a rule),
@@ -121,6 +127,16 @@ list of prefixes. Empty by default.
 | `honeypot_ban` | ban for `bot-defender/http-honeypot` |
 | `collections` | hub collections to install |
 | `storm` | `count` responses 403/429 within `window_seconds` → ban `storm.ban` |
+| `login_guard` | wrong logins → bans that grow with each repeat (see below) |
+
+`login_guard` keys: `enabled` (default false), `paths` (exact login paths,
+POST only), `status` (answer to a wrong login, default 401), `attempts`
+(default 3) within `window` (default 1h), `bans` (default `[15m, 4h, 87600h]`:
+first ban, second ban, every later ban) and `memory` (default `720h`: bans of
+the IP counted over this period). The count covers every decision on the IP,
+whatever the scenario. CrowdSec keeps expired decisions until it flushes old
+alerts: set `db_config.flush.max_age` in `/etc/crowdsec/config.yaml` to at
+least `memory`. To clear an IP: `cscli decisions delete -i <ip>`.
 
 Acquisition: `/var/log/nginx/*access*.log` and, when a sshd collection is
 listed, the `ssh.service` journal. If the CrowdSec package wizard already
